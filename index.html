@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Module Rush</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      background: linear-gradient(135deg, #0a0a0a 0%, #1a1a2e 100%);
+      overflow: hidden;
+      font-family: 'Courier New', monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+    }
+
+    #gameCanvas {
+      border: 3px solid #CDFE00;
+      box-shadow: 0 0 30px rgba(205, 254, 0, 0.4);
+      border-radius: 10px;
+      background: #000;
+    }
+
+    .ui {
+      position: fixed;
+      color: #CDFE00;
+      font-size: 24px;
+      font-weight: bold;
+      text-shadow: 0 0 10px rgba(205, 254, 0, 0.8);
+      z-index: 10;
+    }
+
+    #score {
+      top: 20px;
+      left: 20px;
+    }
+
+    #highScore {
+      top: 20px;
+      right: 20px;
+    }
+
+    #gameOver {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      color: #CDFE00;
+      font-size: 48px;
+      font-weight: bold;
+      text-shadow: 0 0 20px rgba(205, 254, 0, 1);
+      display: none;
+      z-index: 20;
+    }
+
+    #gameOver p {
+      font-size: 20px;
+      margin-top: 10px;
+      color: #fff;
+    }
+
+    #gameOver button {
+      margin-top: 20px;
+      padding: 15px 40px;
+      font-size: 20px;
+      background: #CDFE00;
+      color: #000;
+      border: none;
+      border-radius: 5px;
+      cursor: pointer;
+      font-family: 'Courier New', monospace;
+      font-weight: bold;
+      transition: all 0.3s;
+    }
+
+    #gameOver button:hover {
+      background: #fff;
+      box-shadow: 0 0 20px rgba(205, 254, 0, 0.8);
+      transform: scale(1.05);
+    }
+
+    #instructions {
+      position: fixed;
+      bottom: 80px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: #CDFE00;
+      font-size: 16px;
+      text-align: center;
+      opacity: 0.8;
+    }
+
+    #credit {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: #888;
+      font-size: 14px;
+      text-align: center;
+    }
+
+    #credit a {
+      color: #CDFE00;
+      text-decoration: none;
+    }
+
+    #credit a:hover {
+      text-shadow: 0 0 10px rgba(205, 254, 0, 0.8);
+    }
+
+    #logo {
+      position: fixed;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 60px;
+      height: 60px;
+      filter: drop-shadow(0 0 15px rgba(205, 254, 0, 0.6));
+      z-index: 15;
+    }
+
+    #title {
+      position: fixed;
+      top: 85px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: #CDFE00;
+      font-size: 28px;
+      font-weight: bold;
+      text-shadow: 0 0 15px rgba(205, 254, 0, 0.8);
+      z-index: 15;
+      letter-spacing: 3px;
+    }
+  </style>
+</head>
+<body>
+  <img src="symbiotic-logo.png" alt="Symbiotic" id="logo">
+  <div id="title">MODULE RUSH</div>
+  
+  <div class="ui" id="score">Score: 0</div>
+  <div class="ui" id="highScore">Best: 0</div>
+  
+  <div id="gameOver">
+    <div>GAME OVER</div>
+    <p id="finalScore">Score: 0</p>
+    <button onclick="restartGame()">PLAY AGAIN</button>
+  </div>
+
+  <canvas id="gameCanvas" width="800" height="500"></canvas>
+
+  <div id="instructions">
+    Use ← → Arrow Keys or A/D to move • SPACE to jump<br>
+    Collect <span style="color: #00ff88;">GREEN MODULES</span> • Avoid <span style="color: #ff4444;">RED NODES</span>
+  </div>
+
+  <div id="credit">
+    Built by <a href="#" target="_blank">g9gbobzy</a>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // Game state
+    let gameRunning = true;
+    let score = 0;
+    let highScore = localStorage.getItem('moduleRushHighScore') || 0;
+    let speed = 5;
+    let frameCount = 0;
+
+    // Player
+    const player = {
+      x: 150,
+      y: 350,
+      width: 30,
+      height: 30,
+      velocityY: 0,
+      gravity: 0.8,
+      jumpPower: -15,
+      isJumping: false,
+      moveLeft: false,
+      moveRight: false,
+      speed: 6
+    };
+
+    // Ground
+    const groundY = 380;
+    const groundLines = [];
+    for (let i = 0; i < 20; i++) {
+      groundLines.push({ x: i * 50, speed: speed });
+    }
+
+    // Obstacles (unstable nodes)
+    const obstacles = [];
+    const obstacleInterval = 100;
+
+    // Collectibles (modules)
+    const modules = [];
+    const moduleInterval = 80;
+
+    // Particles for effects
+    const particles = [];
+
+    // Controls
+    document.addEventListener('keydown', (e) => {
+      if (!gameRunning) return;
+      
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+        player.moveLeft = true;
+      }
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+        player.moveRight = true;
+      }
+      if ((e.key === ' ' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') && !player.isJumping) {
+        player.velocityY = player.jumpPower;
+        player.isJumping = true;
+      }
+    });
+
+    document.addEventListener('keyup', (e) => {
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+        player.moveLeft = false;
+      }
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+        player.moveRight = false;
+      }
+    });
+
+    // Create obstacle
+    function createObstacle() {
+      const height = Math.random() * 50 + 30;
+      const type = Math.random() > 0.5 ? 'ground' : 'air';
+      obstacles.push({
+        x: canvas.width,
+        y: type === 'ground' ? groundY - height : groundY - 200,
+        width: 40,
+        height: height,
+        speed: speed,
+        type: type
+      });
+    }
+
+    // Create module
+    function createModule() {
+      const height = Math.random() * 200 + 100;
+      modules.push({
+        x: canvas.width,
+        y: groundY - height,
+        size: 20,
+        speed: speed,
+        collected: false,
+        rotation: 0
+      });
+    }
+
+    // Create particle effect
+    function createParticles(x, y, color, count = 10) {
+      for (let i = 0; i < count; i++) {
+        particles.push({
+          x: x,
+          y: y,
+          vx: (Math.random() - 0.5) * 6,
+          vy: (Math.random() - 0.5) * 6,
+          life: 30,
+          color: color,
+          size: Math.random() * 4 + 2
+        });
+      }
+    }
+
+    // Update game
+    function update() {
+      if (!gameRunning) return;
+
+      frameCount++;
+
+      // Increase difficulty
+      if (frameCount % 300 === 0) {
+        speed += 0.5;
+      }
+
+      // Update score
+      score += 1;
+      document.getElementById('score').textContent = `Score: ${Math.floor(score)}`;
+
+      // Player movement
+      if (player.moveLeft && player.x > 50) {
+        player.x -= player.speed;
+      }
+      if (player.moveRight && player.x < canvas.width - 100) {
+        player.x += player.speed;
+      }
+
+      // Player gravity
+      player.velocityY += player.gravity;
+      player.y += player.velocityY;
+
+      if (player.y >= groundY - player.height) {
+        player.y = groundY - player.height;
+        player.velocityY = 0;
+        player.isJumping = false;
+      }
+
+      // Update ground lines
+      groundLines.forEach(line => {
+        line.x -= speed;
+        if (line.x < -50) {
+          line.x = canvas.width;
+        }
+      });
+
+      // Spawn obstacles
+      if (frameCount % obstacleInterval === 0) {
+        createObstacle();
+      }
+
+      // Update obstacles
+      obstacles.forEach((obs, index) => {
+        obs.x -= obs.speed;
+        
+        // Check collision
+        if (
+          player.x < obs.x + obs.width &&
+          player.x + player.width > obs.x &&
+          player.y < obs.y + obs.height &&
+          player.y + player.height > obs.y
+        ) {
+          gameOver();
+        }
+
+        // Remove off-screen obstacles
+        if (obs.x + obs.width < 0) {
+          obstacles.splice(index, 1);
+        }
+      });
+
+      // Spawn modules
+      if (frameCount % moduleInterval === 0) {
+        createModule();
+      }
+
+      // Update modules
+      modules.forEach((mod, index) => {
+        mod.x -= mod.speed;
+        mod.rotation += 0.05;
+
+        // Check collection
+        const dist = Math.sqrt(
+          Math.pow(player.x + player.width / 2 - mod.x, 2) +
+          Math.pow(player.y + player.height / 2 - mod.y, 2)
+        );
+
+        if (dist < mod.size + 15 && !mod.collected) {
+          mod.collected = true;
+          score += 50;
+          createParticles(mod.x, mod.y, '#00ff88', 15);
+        }
+
+        // Remove collected or off-screen modules
+        if (mod.collected || mod.x + mod.size < 0) {
+          modules.splice(index, 1);
+        }
+      });
+
+      // Update particles
+      particles.forEach((p, index) => {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life--;
+        if (p.life <= 0) {
+          particles.splice(index, 1);
+        }
+      });
+    }
+
+    // Draw game
+    function draw() {
+      // Clear canvas
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Draw background grid
+      ctx.strokeStyle = 'rgba(205, 254, 0, 0.1)';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < canvas.width; i += 50) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i, canvas.height);
+        ctx.stroke();
+      }
+
+      // Draw ground
+      ctx.strokeStyle = '#CDFE00';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, groundY);
+      ctx.lineTo(canvas.width, groundY);
+      ctx.stroke();
+
+      // Draw ground lines
+      groundLines.forEach(line => {
+        ctx.strokeStyle = 'rgba(205, 254, 0, 0.3)';
+        ctx.beginPath();
+        ctx.moveTo(line.x, groundY);
+        ctx.lineTo(line.x, groundY + 20);
+        ctx.stroke();
+      });
+
+      // Draw modules
+      modules.forEach(mod => {
+        ctx.save();
+        ctx.translate(mod.x, mod.y);
+        ctx.rotate(mod.rotation);
+        
+        // Glow effect
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = '#00ff88';
+        
+        // Draw rotating square
+        ctx.fillStyle = '#00ff88';
+        ctx.fillRect(-mod.size / 2, -mod.size / 2, mod.size, mod.size);
+        
+        // Inner detail
+        ctx.fillStyle = '#000';
+        ctx.fillRect(-mod.size / 4, -mod.size / 4, mod.size / 2, mod.size / 2);
+        
+        ctx.restore();
+      });
+
+      // Draw obstacles
+      obstacles.forEach(obs => {
+        // Glitch effect
+        const glitchX = Math.sin(frameCount * 0.1) * 2;
+        
+        ctx.shadowBlur = 20;
+        ctx.shadowColor = '#ff4444';
+        ctx.fillStyle = '#ff4444';
+        ctx.fillRect(obs.x + glitchX, obs.y, obs.width, obs.height);
+        
+        // Danger stripes
+        ctx.fillStyle = '#000';
+        for (let i = 0; i < obs.height; i += 10) {
+          ctx.fillRect(obs.x + glitchX, obs.y + i, obs.width, 5);
+        }
+        
+        // Outer glow
+        ctx.strokeStyle = 'rgba(255, 68, 68, 0.5)';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(obs.x + glitchX - 2, obs.y - 2, obs.width + 4, obs.height + 4);
+      });
+
+      // Draw player
+      ctx.save();
+      const pulse = Math.sin(frameCount * 0.1) * 0.2 + 1;
+      
+      // Player glow
+      ctx.shadowBlur = 20 * pulse;
+      ctx.shadowColor = '#CDFE00';
+      
+      // Player body
+      ctx.fillStyle = '#CDFE00';
+      ctx.fillRect(player.x, player.y, player.width, player.height);
+      
+      // Player core
+      ctx.fillStyle = '#000';
+      ctx.fillRect(player.x + 5, player.y + 5, player.width - 10, player.height - 10);
+      
+      // Player eyes
+      ctx.fillStyle = '#CDFE00';
+      ctx.fillRect(player.x + 8, player.y + 10, 5, 5);
+      ctx.fillRect(player.x + player.width - 13, player.y + 10, 5, 5);
+      
+      ctx.restore();
+
+      // Draw particles
+      particles.forEach(p => {
+        const alpha = p.life / 30;
+        ctx.fillStyle = p.color.replace(')', `, ${alpha})`).replace('rgb', 'rgba');
+        ctx.shadowBlur = 10;
+        ctx.shadowColor = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Reset shadow
+      ctx.shadowBlur = 0;
+    }
+
+    // Game over
+    function gameOver() {
+      gameRunning = false;
+      
+      // Update high score
+      if (Math.floor(score) > highScore) {
+        highScore = Math.floor(score);
+        localStorage.setItem('moduleRushHighScore', highScore);
+        document.getElementById('highScore').textContent = `Best: ${highScore}`;
+      }
+
+      // Show game over screen
+      document.getElementById('finalScore').textContent = `Score: ${Math.floor(score)}`;
+      document.getElementById('gameOver').style.display = 'block';
+
+      // Explosion effect
+      createParticles(player.x + player.width / 2, player.y + player.height / 2, '#ff4444', 30);
+    }
+
+    // Restart game
+    function restartGame() {
+      gameRunning = true;
+      score = 0;
+      speed = 5;
+      frameCount = 0;
+      
+      player.x = 150;
+      player.y = 350;
+      player.velocityY = 0;
+      player.isJumping = false;
+      
+      obstacles.length = 0;
+      modules.length = 0;
+      particles.length = 0;
+      
+      document.getElementById('gameOver').style.display = 'none';
+    }
+
+    // Game loop
+    function gameLoop() {
+      update();
+      draw();
+      requestAnimationFrame(gameLoop);
+    }
+
+    // Initialize
+    document.getElementById('highScore').textContent = `Best: ${highScore}`;
+    gameLoop();
+  </script>
+</body>
+</html>
